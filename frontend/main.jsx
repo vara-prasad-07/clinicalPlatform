@@ -428,48 +428,127 @@ function Builder({ data }) {
   );
 }
 
+function sum(values) {
+  return values.some((x) => x == null)
+    ? null
+    : values.reduce((a, b) => a + b, 0);
+}
+
+function Lineage({ data }) {
+  const [step, select] = useState(0);
+  const { quality, stages } = data;
+  const total = sum(quality.map((f) => f.total));
+  const kept = sum(quality.map((f) => f.kept));
+  const removed = sum(quality.flatMap((f) => Object.values(f.rejected)));
+  const rule = (name) =>
+    sum(
+      quality.map((f) => (f.changes[name] === undefined ? 0 : f.changes[name])),
+    );
+  const steps = [
+    [
+      Database,
+      "Source rows",
+      total,
+      "Four linked files",
+      "Each input row has a source file and row position. Patient keys connect diagnoses, prescriptions and observations during processing.",
+    ],
+    [
+      SlidersHorizontal,
+      "Rows excluded",
+      removed,
+      "Every exclusion has a reason",
+      "The pipeline sets aside invalid records, repeated events, text results and incompatible units. Expand a file below for the breakdown.",
+    ],
+    [
+      ShieldCheck,
+      "Rows retained",
+      kept,
+      "Cleaned and pseudonymized",
+      `Invalid prescription stops cleared � ${format(rule("Invalid stop cleared"))}. Lab units standardized � ${format(rule("Unit standardized"))}. Separate events retained after dates were simplified � ${format(rule("Separate events retained"))}.`,
+    ],
+    [
+      Layers,
+      "Study patients",
+      stages[4],
+      "From records to people",
+      "The study counts each patient once. It checks age at the first metformin start and requires a qualifying lab on a later calendar day.",
+    ],
+  ];
+  return (
+    <section className="lineage">
+      <h2>
+        <Activity />
+        Data lineage
+      </h2>
+      <div className="flow">
+        {steps.map(([Icon, label, value], i) => (
+          <button
+            key={label}
+            aria-pressed={step === i}
+            onClick={() => select(i)}
+          >
+            <span>
+              <Icon />
+              {label}
+            </span>
+            <strong>{format(value)}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="explain" aria-live="polite">
+        <strong>{steps[step][3]}</strong>
+        <p>{steps[step][4]}</p>
+      </div>
+    </section>
+  );
+}
+
 function Quality({ data }) {
   return (
-    <section>
-      <h2>
-        <Database />
-        Source files
-      </h2>
-      <p>
-        Expand a file to see why rows changed or were excluded. A row can have
-        multiple changes.
-      </p>
-      {data.quality.map((f) => (
-        <details key={f.name}>
-          <summary>
-            <strong>{f.name}.csv</strong>
-            <span>{format(f.total)} read</span>
-            <span>{format(f.kept)} kept</span>
-            <ChevronDown />
-          </summary>
-          <div className="pair">
-            {[
-              ["Removed", f.rejected],
-              ["Normalized", f.changes],
-            ].map(([label, items]) => (
-              <div key={label}>
-                <h3>{label}</h3>
-                {Object.keys(items).length ? (
-                  Object.entries(items).map(([k, n]) => (
-                    <p className="line" key={k}>
-                      {k}
-                      <strong>{format(n)}</strong>
-                    </p>
-                  ))
-                ) : (
-                  <p>None</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </details>
-      ))}
-    </section>
+    <>
+      <Lineage data={data} />
+      <section>
+        <h2>
+          <Database />
+          Source files
+        </h2>
+        <p>
+          Expand a file to see why rows changed or were excluded. A row can have
+          multiple changes. Events with different encounters or timestamps stay
+          separate even when their displayed dates match.
+        </p>
+        {data.quality.map((f) => (
+          <details key={f.name}>
+            <summary>
+              <strong>{f.name}.csv</strong>
+              <span>{format(f.total)} read</span>
+              <span>{format(f.kept)} kept</span>
+              <ChevronDown />
+            </summary>
+            <div className="pair">
+              {[
+                ["Removed", f.rejected],
+                ["Processing rules", f.changes],
+              ].map(([label, items]) => (
+                <div key={label}>
+                  <h3>{label}</h3>
+                  {Object.keys(items).length ? (
+                    Object.entries(items).map(([k, n]) => (
+                      <p className="line" key={k}>
+                        {k}
+                        <strong>{format(n)}</strong>
+                      </p>
+                    ))
+                  ) : (
+                    <p>None</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </details>
+        ))}
+      </section>
+    </>
   );
 }
 const checks = [

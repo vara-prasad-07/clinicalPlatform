@@ -501,3 +501,76 @@ h3 {
     font-size: 13px;
   }
 }
+.flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 16px;
+}
+.flow button {
+  display: block;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  text-align: left;
+  background: #f6f9f8;
+  transition: background 0.15s;
+}
+.flow span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.flow button:hover {
+  border-color: var(--green);
+}
+.flow strong {
+  display: block;
+  font-size: clamp(20px, 2vw, 28px);
+  margin-top: 10px;
+  letter-spacing: -0.6px;
+}
+.flow button[aria-pressed="true"] {
+  background: #104945;
+  color: white;
+  border-color: #104945;
+}
+.flow button[aria-pressed="true"] span {
+  color: #a4f0d4;
+}
+.explain {
+  border-left: 3px solid #61b69f;
+  padding: 2px 0 2px 16px;
+  font-size: 14px;
+}
+.line {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .flow button {
+    padding: 12px 9px;
+  }
+  .flow span {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .flow strong {
+    font-size: 18px;
+  }
+  .flow span svg {
+    display: none;
+  }
+  .flow strong,
+  .answer {
+    overflow-wrap: anywhere;
+  }
+  .answer {
+    font-size: 39px;
+  }
+}
