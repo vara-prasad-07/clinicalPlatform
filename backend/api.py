@@ -1,0 +1,142 @@
+"""Local aggregate-only research API."""
+
+from typing import Literal
+import duckdb
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .pipeline import DB, FILES, VOCAB
+
+MINIMUM = 10
+OPS = {"gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "eq": "="}
+
+
+class Query(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", allow_inf_nan=False, str_strip_whitespace=True
+    )
+    diagnosis: str | None = Field(None, pattern=r"^\d{1,18}$")
+    drug: str | None = Field(None, max_length=120)
+    age: int | None = Field(None, ge=0, le=120)
+    lab: str | None = None
+    op: Literal["gt", "lt", "gte", "lte", "eq"] = "gt"
+    threshold: float | None = None
+    later: bool = False
+
+    @model_validator(mode="after")
+    def validate_filters(self):
+        if self.drug is not None and self.drug not in set(VOCAB["drugs"].values()):
+            raise ValueError("Unknown drug")
+        if self.lab is not None and self.lab not in VOCAB["units"]:
+            raise ValueError("Unknown lab")
+        if self.age is not None and not self.drug:
+            raise ValueError("Age needs drug")
+        if self.later and not (self.drug and self.lab):
+            raise ValueError("Missing sequence")
+        if (self.lab is None) != (self.threshold is None):
+            raise ValueError("Incomplete lab filter")
+        return self
+
+
+STUDY = Query(
+    diagnosis="44054006",
+    drug="metformin",
+    age=18,
+    lab="4548-4",
+    threshold=5.7,
+    later=True,
+)
+
+
+def count(c, q):
+    # Each relation contributes at most one match per patient.
+    sql = "select count(*) from patients p "
+    args = []
+    if q.drug:
+        sql += """join (select pid,min(event_day) as first_day,min(age_at_start) as yrs
+        from medications where list_contains(string_split(drug,' / '),?) or drug=? group by pid) m using(pid) """
+        args.extend([q.drug, q.drug])
+    sql += "where true "
+    if q.diagnosis:
+        sql += "and exists(select 1 from conditions d where d.pid=p.pid and d.code=?) "
+        args.append(q.diagnosis)
+    if q.age is not None:
+        sql += "and m.yrs>=? "
+        args.append(q.age)
+    if q.lab:
+        sql += f"and exists(select 1 from observations o where o.pid=p.pid and o.code=? and o.result {OPS[q.op]} ? "
+        if q.later:
+            sql += "and o.event_day>m.first_day"
+        sql += ")"
+        args.extend([q.lab, q.threshold])
+    return c.execute(sql, args).fetchone()[0]
+
+
+def protect(n):
+    return n if n >= MINIMUM else None
+
+
+def create_app(db=DB):
+    app = FastAPI(title="CohortLens", version="1.0")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc):
+        return JSONResponse(
+            status_code=422, content={"detail": "Invalid research filters"}
+        )
+
+    def connect():
+        if not db.is_file():
+            raise HTTPException(503, "Run the data pipeline first")
+        return duckdb.connect(str(db), read_only=True)
+
+    @app.post("/api/count")
+    def research(query: Query):
+        with connect() as c:
+            n = count(c, query)
+        if protect(n) is None:
+            raise HTTPException(403, "Count suppressed by the 10-patient minimum")
+        return {"count": n}
+
+    @app.get("/api/overview")
+    def overview():
+        fields = ("diagnosis", "drug", "age", "lab", "threshold", "later")
+        with connect() as c:
+            stages = [
+                protect(count(c, Query(**{k: getattr(STUDY, k) for k in fields[:i]})))
+                for i in (0, 1, 2, 3, 6)
+            ]
+            quality = []
+            for table in FILES:
+                kept = c.execute(f"select count(*) from {table}").fetchone()[0]
+                rejected = c.execute(
+                    "select reason,count(*) from rejections where source_file=? group by reason order by reason",
+                    [table],
+                ).fetchall()
+                changes = c.execute(
+                    "select rule,affected from changes where source_file=? order by rule",
+                    [table],
+                ).fetchall()
+                quality.append(
+                    dict(
+                        name=table,
+                        kept=protect(kept),
+                        total=protect(kept + sum(n for _, n in rejected)),
+                        rejected={k: protect(n) for k, n in rejected},
+                        changes={k: protect(n) for k, n in changes if n},
+                    )
+                )
+        return dict(
+            stages=stages,
+            quality=quality,
+            minimum=MINIMUM,
+            study=STUDY,
+            drugs=sorted(set(VOCAB["drugs"].values())),
+            labs=VOCAB["units"],
+        )
+
+    return app
+
+
+app = create_app()
