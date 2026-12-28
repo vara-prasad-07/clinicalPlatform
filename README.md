@@ -18,6 +18,12 @@ CohortLens lets researchers count patients who meet clinical criteria without ex
 
 Same-day tests and values of exactly 5.7% do not qualify. In **Query builder**, pin the study as cohort A, change the minimum age to 40 and compare. Cohort B contains 36 patients.
 
+## Host the generated demo
+
+In [Vercel](https://vercel.com/new), import this GitHub repository from `main`. Keep **Root Directory** at `./` and choose **Other** as the framework. Leave build overrides off. The repository config builds React and routes `/api` to FastAPI. No environment variables, uploads or external database are needed.
+
+The first request builds a temporary DuckDB store per worker from 480 generated patients. Check for **Generated demo** and 131 matches, or 88 with minimum age 40. The official result of 66 comes from the local pipeline below. The deployed entry point never reads the competition files or local key.
+
 ## Run locally
 
 Use Python 3.11 and Node.js 22.12+ from the repository root. Extract the ZIP from the Problem 3 brief outside the repository. The data folder must directly contain `patients.csv`, `conditions.csv`, `medications.csv` and `observations.csv`.
@@ -49,7 +55,7 @@ Open the [dashboard](http://127.0.0.1:8013/) or [interactive API docs](http://12
 python -m pytest backend/tests -q
 ~~~
 
-[GitHub Actions](https://github.com/vara-prasad-07/clinicalPlatform/actions) runs 28 synthetic tests, builds React and checks the full pipeline. To include the 29th test locally, set `COHERENT_DIR` to the official CSV folder after building the database and rerun pytest. It independently checks the study count and reconciles all four files.
+[GitHub Actions](https://github.com/vara-prasad-07/clinicalPlatform/actions) runs 31 synthetic tests, builds React and checks the full pipeline. To include the 32nd test locally, set `COHERENT_DIR` to the official CSV folder after building the database and rerun pytest. It independently checks the study count and reconciles all four files.
 
 In **Safety checks → Run checks**, a temporary database tests a wrong unit, an impossible date, an unknown patient, a duplicate lab and a query matching fewer than 10 patients.
 
