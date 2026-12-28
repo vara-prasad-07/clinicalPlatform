@@ -28,6 +28,18 @@ The first request builds a temporary DuckDB store per worker from 480 generated 
 
 Use Python 3.11 and Node.js 22.12+ from the repository root. Extract the ZIP from the Problem 3 brief outside the repository. The data folder must directly contain `patients.csv`, `conditions.csv`, `medications.csv` and `observations.csv`.
 
+### Windows quick start
+
+With Python and npm on PATH, extract the project and run one command in PowerShell from the project root. Replace the path with the folder containing the four CSVs.
+
+~~~powershell
+.\run.bat "C:\datasets\coherent-clinical-data-csv"
+~~~
+
+The launcher installs dependencies, builds React, rebuilds the local database and starts [CohortLens on port 8014](http://127.0.0.1:8014/). Internet access is needed for installation. Stop the server with Ctrl+C before rebuilding. To try the generated demo without the CSVs, run `.\run.bat` alone. This leaves the study database untouched.
+
+### Manual setup (all platforms)
+
 **1. Install dependencies and build the dashboard**
 
 Create an environment with `python -m venv .venv`. Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash.
