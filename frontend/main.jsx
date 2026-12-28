@@ -567,7 +567,7 @@ function Lineage({ data }) {
       "Rows retained",
       kept,
       "Cleaned and pseudonymized",
-      `Invalid prescription stops cleared � ${format(rule("Invalid stop cleared"))}. Lab units standardized � ${format(rule("Unit standardized"))}. Separate events retained after dates were simplified � ${format(rule("Separate events retained"))}.`,
+      `Invalid prescription stops cleared · ${format(rule("Invalid stop cleared"))}. Lab units standardized · ${format(rule("Unit standardized"))}. Separate events retained after dates were simplified · ${format(rule("Separate events retained"))}.`,
     ],
     [
       Layers,
