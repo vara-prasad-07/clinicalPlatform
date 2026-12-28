@@ -2,7 +2,7 @@
 
 CohortLens lets researchers count patients who meet clinical criteria without exposing individual records. The React dashboard sends filters to FastAPI over HTTP. DuckDB processes the four synthetic CSVs locally.
 
-[72-second demo](docs/CohortLens-demo.mp4) · [Design and AI log](docs/CohortLens.pdf) · [Dumroo Hackathon 2026](https://dumroo.ai/hackathon/) · Problem 3
+[**Live demo · 480 generated patients**](https://cohortlens.vercel.app/) · [72-second video](docs/CohortLens-demo.mp4) · [Design and AI log](docs/CohortLens.pdf) · [Dumroo Hackathon 2026](https://dumroo.ai/hackathon/) · Problem 3
 
 ## Study result
 
