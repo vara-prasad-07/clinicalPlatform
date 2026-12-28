@@ -2,7 +2,7 @@
 
 CohortLens lets researchers count patients who meet clinical criteria without exposing individual records. The React dashboard sends filters to FastAPI over HTTP. DuckDB processes the four synthetic CSVs locally.
 
-[46-second demo](docs/CohortLens-demo.mp4) · [Design and AI log](docs/CohortLens.pdf) · [Dumroo Hackathon 2026](https://dumroo.ai/hackathon/) · Problem 3
+[72-second demo](docs/CohortLens-demo.mp4) · [Design and AI log](docs/CohortLens.pdf) · [Dumroo Hackathon 2026](https://dumroo.ai/hackathon/) · Problem 3
 
 ## Study result
 
@@ -16,7 +16,7 @@ CohortLens lets researchers count patients who meet clinical criteria without ex
 | Age 18 or older at first prescription | 215 |
 | HbA1c (LOINC 4548-4) above 5.7% on a later calendar day | **66** |
 
-Same-day tests and values of exactly 5.7% do not qualify. Open **Query builder** to change the criteria and rerun the count.
+Same-day tests and values of exactly 5.7% do not qualify. In **Query builder**, pin the study as cohort A, change the minimum age to 40 and compare. Cohort B contains 36 patients.
 
 ## Run locally
 
@@ -49,7 +49,7 @@ Open the [dashboard](http://127.0.0.1:8013/) or [interactive API docs](http://12
 python -m pytest backend/tests -q
 ~~~
 
-Nine tests use synthetic fixtures. To run the tenth, set `COHERENT_DIR` to the official CSV folder after building the database and rerun pytest. It independently checks the study count and reconciles all four files.
+[GitHub Actions](https://github.com/vara-prasad-07/clinicalPlatform/actions) runs 28 synthetic tests, builds React and checks the full pipeline. To include the 29th test locally, set `COHERENT_DIR` to the official CSV folder after building the database and rerun pytest. It independently checks the study count and reconciles all four files.
 
 In **Safety checks → Run checks**, a temporary database tests a wrong unit, an impossible date, an unknown patient, a duplicate lab and a query matching fewer than 10 patients.
 
@@ -69,7 +69,7 @@ Send this JSON to `POST /api/count` to reproduce the study.
 }
 ~~~
 
-`GET /api/overview` lists available filters and quality summaries. `POST /api/checks` runs the safety scenarios.
+`GET /api/overview` lists available filters and quality summaries. `POST /api/checks` runs the safety scenarios. `POST /api/compare` accepts two filter objects named `left` and `right`.
 
 ## Data quality
 
@@ -77,15 +77,19 @@ Send this JSON to `POST /api/count` to reproduce the study.
 | --- | ---: | ---: | --- |
 | Patients | 3,539 | 3,539 | None |
 | Conditions | 35,874 | 35,874 | None |
-| Medications | 371,210 | 371,074 | 66 duplicates, 70 invalid stop dates |
+| Medications | 371,210 | 371,144 | 66 duplicates |
 | Observations | 1,480,409 | 1,356,212 | 1,249 duplicates, 14,640 incompatible units, 108,308 text results |
 
-The pipeline logs each excluded row by file, row number and reason. Missing stop dates remain open. The [study vocabulary](backend/vocabulary.json) maps medications to generic names and defines one unit per numeric lab. **Data quality** shows how many rows each rule affected.
+**Data quality** traces 1,891,032 rows to 1,766,769 retained records. Each exclusion has a source file, row position and reason.
+
+- Blank stops remain open. The pipeline logged and cleared 70 invalid prescription stops to preserve valid starts.
+- Duplicate checks use patient, encounter, code, original timestamps and lab details. Distinct events that look identical after normalization retain separate occurrence numbers.
+- The [vocabulary](backend/vocabulary.json) defines generic ingredients and lab units. Recognized ingredients can recover missing drug codes from descriptions. Unknown drugs and incompatible units are logged and excluded.
 
 ## Privacy and limits
 
 - A local key generates stable patient pseudonyms. The pipeline removes direct identifiers and shifts all dates for each patient by the same offset. It calculates age before shifting to preserve birthday boundaries.
 - Keep the CSVs, `data/clinical.duckdb` and `data/clinical.key` private. Retain the key across rebuilds to preserve pseudonyms and date offsets.
-- Counts below 10, including zero, return HTTP 403. Subtracting overlapping counts could still reveal an individual. A multi-user version would need shared query history and checks that block small differences across results.
+- Counts below 10, including zero, return HTTP 403. Comparisons also block small overlaps and differences. Separate queries can still reveal an individual by subtraction. Multi-user deployment would require shared query history and suppression across requests.
 
 Use only synthetic data. Dumroo supplied the MITRE Coherent Data Set under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source CSVs are excluded.
