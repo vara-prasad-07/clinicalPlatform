@@ -1,5 +1,7 @@
 """Local aggregate-only research API."""
 
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 from typing import Literal
 import duckdb
 from fastapi import FastAPI, HTTPException, Request
@@ -139,7 +141,6 @@ def create_app(db=DB):
     @app.post("/api/checks")
     def checks():
         from tempfile import TemporaryDirectory
-        from pathlib import Path
         from .scenarios import write_examples
         from .pipeline import build
 
@@ -167,3 +168,9 @@ def create_app(db=DB):
 
 
 app = create_app()
+
+# A production build shares the API origin. Vite proxies /api during development.
+
+dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+if dist.is_dir():
+    app.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
