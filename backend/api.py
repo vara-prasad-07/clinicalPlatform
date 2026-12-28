@@ -136,6 +136,33 @@ def create_app(db=DB):
             labs=VOCAB["units"],
         )
 
+    @app.post("/api/checks")
+    def checks():
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from .scenarios import write_examples
+        from .pipeline import build
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            write_examples(path)
+            test_db = path / "test.duckdb"
+            build(path, test_db)
+            with duckdb.connect(str(test_db), read_only=True) as c:
+                reasons = dict(
+                    c.execute(
+                        "select reason,count(*) from rejections group by reason"
+                    ).fetchall()
+                )
+                return {
+                    "Incompatible unit": reasons.get("Incompatible unit") == 1,
+                    "Invalid event date": reasons.get("Invalid event date") == 1,
+                    "Unknown patient": reasons.get("Unknown patient") == 1,
+                    "Duplicate event": reasons.get("Duplicate event") == 1,
+                    "Small cohort": protect(count(c, Query(lab="4548-4", threshold=7)))
+                    is None,
+                }
+
     return app
 
 

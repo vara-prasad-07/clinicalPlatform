@@ -41,3 +41,10 @@ def test_missing_store(tmp_path):
         TestClient(create_app(tmp_path / "absent")).get("/api/overview").status_code
         == 503
     )
+
+
+def test_interactive_checks_do_not_touch_study(db):
+    client = TestClient(create_app(db))
+    checks = client.post("/api/checks").json()
+    assert len(checks) == 5 and all(checks.values())
+    assert client.post("/api/count", json=STUDY.model_dump()).json() == {"count": 10}
