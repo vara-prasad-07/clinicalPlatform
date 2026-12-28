@@ -1,6 +1,7 @@
 """Build a fresh private store. Raw columns live only in the staging connection."""
 
 import argparse
+import csv
 import hashlib
 import hmac
 import json
@@ -50,15 +51,36 @@ def day(column):
 
 def stage(c, folder, name):
     path = folder / (name + ".csv")
+    # Select only required clinical fields. Trim before joins, conversion and deduplication.
+    required = {
+        "patients": {"ID", "BIRTHDATE"},
+        "conditions": {"PATIENT", "START", "CODE"},
+        "medications": {"PATIENT", "START", "CODE"},
+        "observations": {"PATIENT", "DATE", "CODE", "VALUE", "UNITS"},
+    }[name]
+    optional = {"STOP", "DEATHDATE", "ENCOUNTER", "TYPE", "DESCRIPTION"}
+    if path.is_file():
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            header = [col.upper() for col in next(csv.reader(stream), [])]
+        if not required.issubset(header) or len(set(header)) != len(header):
+            raise ValueError(f"{name}.csv has missing or duplicate headers")
+    else:
+        raise duckdb.IOException(f"Missing {name}.csv")
+    fields = []
+    for col in sorted(required | optional):
+        if col in header:
+            fields.append(
+                f"""nullif(trim("{col}",chr(9)||chr(10)||chr(13)||' '),'') as "{col}" """
+            )
+        else:
+            fields.append(f'null::varchar as "{col}"')
     c.execute(
-        """create or replace temp table raw as
-    select row_number() over () as source_row,* from read_csv(?,header=true,
-    all_varchar=true, parallel=false, delim=',',quote='"',escape='"')""",
+        f"""create or replace temp table raw as
+        select row_number() over () as source_row,{','.join(fields)}
+        from read_csv(?, header=true,all_varchar=true, parallel=false,
+        strict_mode=true,delim=',',quote='"',escape='"')""",
         [str(path)],
     )
-    cols = {r[0].upper() for r in c.execute("describe raw").fetchall()}
-    for col in {"STOP", "DEATHDATE", "ENCOUNTER", "TYPE", "DESCRIPTION"} - cols:
-        c.execute(f"alter table raw add column {col} varchar")
     timestamp = (
         "BIRTHDATE"
         if name == "patients"
@@ -184,7 +206,20 @@ def save(c, name, key, shift):
                 common = "pid,case when not inferred then code end as code,dt+delta as event_day"
                 rules["Generic drug mapped"] = "true"
             query = f"select {common},({end})+delta as end_day {extra} from valid"
-    c.execute(f"create table clean.{name} as {query}")
+    if name == "patients":
+        c.execute(f"create table clean.{name} as {query}")
+    else:
+        # Preserve separate encounters and times even if reduced fields look identical.
+        c.execute(f"""create table clean.{name} as
+            select * exclude(source_row),row_number() over (
+            partition by { {"conditions":"pid,code,event_day,end_day","medications":"pid,code,event_day,end_day,drug,age_at_start","observations":"pid,code,event_day,result,unit"}[name] }
+            order by source_row) as occurrence
+            from ({query.replace("select ", "select source_row,",1)})""")
+        c.execute(
+            f"""insert into clean.changes select ?,'Separate events retained',
+            count(*) from clean.{name} where occurrence>1""",
+            [name],
+        )
     if shift:
         rules["Dates shifted"] = "true"
     for rule, predicate in rules.items():
@@ -237,6 +272,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         build(args.data, args.db)
+    except ValueError as exc:
+        raise SystemExit(
+            "Check the four CSV headers and local key. Previous store unchanged."
+        ) from None
     except Exception as exc:
         raise SystemExit(
             f"Build failed ({type(exc).__name__}). Check CSV schemas and stop the API before replacing the store."
