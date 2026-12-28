@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import tempfile
@@ -13,6 +14,24 @@ import duckdb
 DB = Path("data/clinical.duckdb")
 VOCAB = json.loads(Path(__file__).with_name("vocabulary.json").read_text())
 FILES = ("patients", "conditions", "medications", "observations")
+
+
+PRODUCTS = set(VOCAB["drugs"].values())
+INGREDIENTS = {
+    ingredient for product in PRODUCTS for ingredient in product.split(" / ")
+}
+DRUG_OPTIONS = sorted(PRODUCTS | INGREDIENTS)
+# Only emit vocabulary entries, never copy a description into the store.
+DRUG_PATTERN = re.compile(
+    r"\b(?:"
+    + "|".join(map(re.escape, sorted(INGREDIENTS, key=len, reverse=True)))
+    + r")\b"
+)
+
+
+def known_ingredients(description: str) -> str | None:
+    found = DRUG_PATTERN.findall(" ".join(description.lower().split()))
+    return " / ".join(dict.fromkeys(found)) or None
 
 
 def identity(key, raw):
@@ -87,15 +106,30 @@ def classify(c, name):
            (b.code in ('1742-6','1920-8','6768-6') and trim(b.units)='[iU]/L'))
           then 'Incompatible unit'"""
     elif med:
-        joins = "left join drugs d on trim(b.code)=d.rx"
-        extra = """,coalesce(d.generic,case when regexp_matches(lower(b.description),'\\bmetformin\\b') then 'metformin' end) as drug"""
-        checks = """when d.generic is null and not coalesce(regexp_matches(lower(b.description),'\\bmetformin\\b'),false) then 'Unknown drug'"""
+        # Parse only distinct descriptions whose code is missing from the vocabulary.
+        c.execute("create temp table fallback(label varchar,ingredients varchar)")
+        unknown = c.execute(
+            """select distinct description from base
+            anti join drugs on trim(code)=rx where description is not null"""
+        ).fetchall()
+        if unknown:
+            c.executemany(
+                "insert into fallback values (?,?)",
+                [(label, known_ingredients(label)) for (label,) in unknown],
+            )
+        joins = """left join drugs d on trim(b.code)=d.rx
+                   left join fallback f on b.description=f.label"""
+        extra = """,coalesce(d.generic,f.ingredients) as drug,
+                     d.generic is null as inferred"""
+        checks = "when d.generic is null and f.ingredients is null then 'Unknown drug'"
+        keys += ",coalesce(d.generic,f.ingredients)"
+    missing_code = "" if med else "when b.code is null then 'Missing code'"
     c.execute(f"""create or replace temp table checked as
         select b.*,p.pid,p.delta,p.birth {extra},
         case when p.pid is null then 'Unknown patient'
         when dt is null or dt<p.birth then 'Invalid event date'
         {stop_check}
-        when nullif(trim(b.code),'') is null then 'Missing code'
+        {missing_code}
         {checks}
         when row_number() over(partition by ref,b.encounter,b.code,{keys}
         order by source_row)>1 then 'Duplicate event'
@@ -145,6 +179,9 @@ def save(c, name, key, shift):
                     from valid where {invalid}""")
                 # Preserve age before shifting to avoid calendar birthday drift.
                 extra = ",drug,date_diff('year',birth,dt)-cast(strftime(dt,'%m%d')<strftime(birth,'%m%d') as int) as age_at_start"
+                rules["Matched from description"] = "inferred"
+                # Unverified source codes are not carried into the private store.
+                common = "pid,case when not inferred then code end as code,dt+delta as event_day"
                 rules["Generic drug mapped"] = "true"
             query = f"select {common},({end})+delta as end_day {extra} from valid"
     c.execute(f"create table clean.{name} as {query}")

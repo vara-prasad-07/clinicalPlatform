@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from .pipeline import DB, FILES, VOCAB
+from .pipeline import DB, FILES, VOCAB, DRUG_OPTIONS
 
 MINIMUM = 10
 OPS = {"gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "eq": "="}
@@ -28,7 +28,7 @@ class Query(BaseModel):
 
     @model_validator(mode="after")
     def validate_filters(self):
-        if self.drug is not None and self.drug not in set(VOCAB["drugs"].values()):
+        if self.drug is not None and self.drug not in DRUG_OPTIONS:
             raise ValueError("Unknown drug")
         if self.lab is not None and self.lab not in VOCAB["units"]:
             raise ValueError("Unknown lab")
@@ -134,7 +134,7 @@ def create_app(db=DB):
             quality=quality,
             minimum=MINIMUM,
             study=STUDY,
-            drugs=sorted(set(VOCAB["drugs"].values())),
+            drugs=DRUG_OPTIONS,
             labs=VOCAB["units"],
         )
 
