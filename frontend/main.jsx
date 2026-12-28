@@ -224,8 +224,60 @@ function Overview({ data: { stages: s, quality }, go }) {
   );
 }
 
+function describe(q, labs) {
+  const symbol = { gt: ">", gte: "≥", lt: "<", lte: "≤", eq: "=" };
+  return (
+    [
+      q.diagnosis && "SNOMED " + q.diagnosis,
+      q.drug,
+      q.age != null && "Age ≥ " + q.age,
+      q.lab &&
+        (q.lab === "4548-4" ? "HbA1c" : q.lab) +
+          " " +
+          symbol[q.op] +
+          " " +
+          (q.threshold ?? "?") +
+          " " +
+          labs[q.lab],
+      q.later && "After first start",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "All patients"
+  );
+}
+
+function ComparisonResult({ first, second, counts, labs }) {
+  return (
+    <div className="comparison">
+      {[first, second].map((filters, i) => {
+        const n = i ? counts?.right : counts?.left;
+        return (
+          <div key={i}>
+            <div className="line">
+              <strong>Cohort {i ? "B" : "A"}</strong>
+              <b>{n != null ? format(n) + " patients" : ""}</b>
+            </div>
+            <p>{describe(filters, labs)}</p>
+            {n != null && (
+              <div className="track">
+                <div
+                  style={{
+                    width:
+                      (100 * n) / Math.max(counts.left, counts.right) + "%",
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Builder({ data }) {
   const [q, setQ] = useState(data.study),
+    [first, setFirst] = useState(null),
     [result, setResult] = useState(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -239,7 +291,11 @@ function Builder({ data }) {
     setBusy(true);
     setError("");
     try {
-      setResult((await request("count", q))?.count ?? null);
+      setResult(
+        first
+          ? await request("compare", { left: first, right: q })
+          : ((await request("count", q))?.count ?? null),
+      );
     } catch (e) {
       setError(e.message);
     } finally {
@@ -266,7 +322,7 @@ function Builder({ data }) {
               />
             </label>
             <label>
-              Generic medication
+              Medication or active ingredient
               <select
                 value={q.drug || ""}
                 onChange={(e) =>
@@ -367,7 +423,8 @@ function Builder({ data }) {
             </label>
             <div className="actions">
               <button className="primary">
-                {busy ? "Counting…" : "Run query"} <ArrowRight />
+                {busy ? "Counting…" : first ? "Compare cohorts" : "Run query"}{" "}
+                <ArrowRight />
               </button>
               <button type="button" onClick={() => update(data.study)}>
                 Reset study
@@ -378,6 +435,7 @@ function Builder({ data }) {
                   update({
                     drug: null,
                     age: null,
+                    op: "gt",
                     diagnosis: null,
                     lab: null,
                     threshold: null,
@@ -395,23 +453,52 @@ function Builder({ data }) {
         <section aria-live="polite">
           <h2>
             <Activity />
-            Query result
+            {first ? "Cohort comparison" : "Query result"}
           </h2>
-          <div className="result">
-            {error ||
-              (busy
-                ? "Counting…"
-                : result === null
-                  ? "Count suppressed"
-                  : result === undefined
-                    ? "Ready to run"
-                    : format(result) + " patients")}
-          </div>
+          {first && (
+            <ComparisonResult
+              first={first}
+              second={q}
+              counts={result}
+              labs={data.labs}
+            />
+          )}
+          {(!first || error || busy || result === null) && (
+            <div className="result">
+              {error ||
+                (busy
+                  ? "Counting…"
+                  : result === null
+                    ? first
+                      ? "Comparison withheld"
+                      : "Count suppressed"
+                    : result === undefined
+                      ? "Ready to run"
+                      : format(result) + " patients")}
+            </div>
+          )}
           <p>
             {result === null
-              ? "Fewer than 10 patients match. Broaden your filters."
-              : "Each patient is counted once. All active filters must match."}
+              ? first
+                ? "One group, overlap or difference is too small to display safely. Choose broader criteria for both groups."
+                : "Fewer than 10 patients match. Remove a filter or broaden the age range to protect individual privacy."
+              : first
+                ? "Edit the filters for B. Cohort A stays fixed until you exit comparison."
+                : "Each patient is counted once. All active filters must match."}
           </p>
+          <button
+            type="button"
+            className="pin"
+            disabled={busy || Boolean(!first && q.lab && q.threshold == null)}
+            onClick={() => {
+              setFirst(first ? null : q);
+              setResult(undefined);
+              setError("");
+            }}
+          >
+            <Layers />
+            {first ? "Exit comparison" : "Pin as cohort A"}
+          </button>
         </section>
         <section>
           <h2>
@@ -420,8 +507,24 @@ function Builder({ data }) {
           </h2>
           <p>
             Patient records stay private. Counts below 10 are withheld,
-            including zero. The API accepts only predefined filters.
+            including zero. Comparisons also withhold small overlaps and
+            differences.
           </p>
+          <details className="privacy">
+            <summary>
+              Why hide both totals?
+              <ChevronDown />
+            </summary>
+            <p>
+              Suppose a group has 21 patients. A narrower filter leaves 20.
+              Subtracting the two results singles out one person. This example
+              uses invented numbers.
+            </p>
+            <p>
+              Pair checks apply within one comparison. Separate queries are not
+              tracked across sessions.
+            </p>
+          </details>
         </section>
       </div>
     </div>

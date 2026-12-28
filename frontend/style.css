@@ -574,3 +574,50 @@ h3 {
     font-size: 39px;
   }
 }
+.pin {
+  margin-top: 17px;
+  background: #e1f4ec;
+  color: #006252;
+}
+.comparison > div {
+  background: #f3f8f6;
+  padding: 13px 16px;
+  border-radius: 10px;
+  margin: 14px 0;
+}
+.comparison b {
+  color: var(--green);
+}
+.comparison .track {
+  margin-top: 9px;
+  background: #dae8e5;
+}
+.comparison > div:first-child .track div {
+  background: #027e70;
+}
+.privacy summary {
+  display: flex;
+  justify-content: space-between;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 14px 0 0;
+}
+.privacy summary:hover {
+  background: none;
+  text-decoration: underline;
+}
+.privacy[open] p {
+  margin-top: 12px;
+}
+.columns > * {
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .privacy summary svg {
+    display: block;
+  }
+  .comparison .line {
+    font-size: 14px;
+  }
+}
