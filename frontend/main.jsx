@@ -94,11 +94,28 @@ function App() {
           </nav>
           <span className="badge">
             <i />
-            Synthetic data
+            {data?.demo ? "Generated demo" : "Synthetic data"}
           </span>
         </div>
       </header>
       <main className="wrap">
+        {data?.demo && (
+          <aside className="demo-note">
+            <FlaskConical />
+            <span>
+              <strong>Practice dataset</strong> · These results use{" "}
+              {format(data.stages[0])} generated patients. The competition study
+              runs locally.
+            </span>
+            <a
+              href="https://github.com/vara-prasad-07/clinicalPlatform#study-result"
+              target="_blank"
+              rel="noreferrer"
+            >
+              View study results <ArrowUpRight />
+            </a>
+          </aside>
+        )}
         <div className="intro">
           <div>
             <h1>{pages[page]}</h1>
@@ -119,7 +136,11 @@ function App() {
           </section>
         )}
         <footer>
-          <span>Coherent Data Set · MITRE · CC BY 4.0</span>
+          <span>
+            {data?.demo
+              ? "Generated examples · No uploaded patient records"
+              : "Coherent Data Set · MITRE · CC BY 4.0"}
+          </span>
           <span>
             <LockKeyhole /> Aggregate results only · Minimum 10 patients
           </span>

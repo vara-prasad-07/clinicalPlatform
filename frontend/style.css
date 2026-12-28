@@ -621,3 +621,42 @@ h3 {
     font-size: 14px;
   }
 }
+.demo-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding: 13px 17px;
+  background: #e2f3ee;
+  color: #18554d;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.demo-note a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #005c51;
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.demo-note + .intro {
+  margin-top: 20px;
+}
+@media (max-width: 740px) {
+  .demo-note {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 10px;
+    align-items: start;
+  }
+  .demo-note a {
+    grid-column: 2;
+    margin: 0;
+  }
+  .top .badge {
+    padding: 6px 8px;
+  }
+}
