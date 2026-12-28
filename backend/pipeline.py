@@ -181,7 +181,7 @@ def save(c, name, key, shift):
         query = "select pid,birth+delta as born,death+delta as died from people"
         rules["Identifiers replaced"] = "true"
     else:
-        common = "pid,trim(code) as code,dt+delta as event_day"
+        common = "source_row,pid,trim(code) as code,dt+delta as event_day"
         if name == "observations":
             query = f"select {common},reading*scale_by as result,unit from valid"
             rules = {
@@ -203,18 +203,24 @@ def save(c, name, key, shift):
                 extra = ",drug,date_diff('year',birth,dt)-cast(strftime(dt,'%m%d')<strftime(birth,'%m%d') as int) as age_at_start"
                 rules["Matched from description"] = "inferred"
                 # Unverified source codes are not carried into the private store.
-                common = "pid,case when not inferred then code end as code,dt+delta as event_day"
+                common = "source_row,pid,case when not inferred then code end as code,dt+delta as event_day"
                 rules["Generic drug mapped"] = "true"
             query = f"select {common},({end})+delta as end_day {extra} from valid"
     if name == "patients":
         c.execute(f"create table clean.{name} as {query}")
     else:
         # Preserve separate encounters and times even if reduced fields look identical.
+        normalized_fields = {
+            "conditions": "pid,code,event_day,end_day",
+            "medications": "pid,code,event_day,end_day,drug,age_at_start",
+            "observations": "pid,code,event_day,result,unit",
+        }
         c.execute(f"""create table clean.{name} as
             select * exclude(source_row),row_number() over (
-            partition by { {"conditions":"pid,code,event_day,end_day","medications":"pid,code,event_day,end_day,drug,age_at_start","observations":"pid,code,event_day,result,unit"}[name] }
-            order by source_row) as occurrence
-            from ({query.replace("select ", "select source_row,",1)})""")
+                partition by {normalized_fields[name]}
+                order by source_row
+            ) as occurrence
+            from ({query})""")
         c.execute(
             f"""insert into clean.changes select ?,'Separate events retained',
             count(*) from clean.{name} where occurrence>1""",
@@ -272,7 +278,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         build(args.data, args.db)
-    except ValueError as exc:
+    except ValueError:
         raise SystemExit(
             "Check the four CSV headers and local key. Previous store unchanged."
         ) from None
