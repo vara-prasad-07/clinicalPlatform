@@ -111,7 +111,7 @@ def protect(n):
     return n if n >= MINIMUM else None
 
 
-def create_app(db=DB):
+def create_app(db=DB, *, demo_provider=None):
     app = FastAPI(title="CohortLens", version="1.0")
 
     @app.exception_handler(RequestValidationError)
@@ -121,9 +121,10 @@ def create_app(db=DB):
         )
 
     def connect():
-        if not db.is_file():
+        path = demo_provider() if demo_provider else db
+        if not path.is_file():
             raise HTTPException(503, "Run the data pipeline first")
-        return duckdb.connect(str(db), read_only=True)
+        return duckdb.connect(str(path), read_only=True)
 
     @app.post("/api/count")
     def research(query: Query):
@@ -167,12 +168,32 @@ def create_app(db=DB):
                     )
                 )
         return dict(
+            demo=demo_provider is not None,
             stages=stages,
             quality=quality,
             minimum=MINIMUM,
             study=STUDY,
-            drugs=DRUG_OPTIONS,
-            labs=VOCAB["units"],
+            drugs=(
+                DRUG_OPTIONS
+                if demo_provider is None
+                else [
+                    d
+                    for d in DRUG_OPTIONS
+                    if d
+                    in {
+                        "metformin",
+                        "valsartan",
+                        "sacubitril",
+                        "sacubitril / valsartan",
+                        "aspirin",
+                    }
+                ]
+            ),
+            labs=(
+                VOCAB["units"]
+                if demo_provider is None
+                else {k: VOCAB["units"][k] for k in ("4548-4", "10834-0")}
+            ),
         )
 
     @app.post("/api/checks")

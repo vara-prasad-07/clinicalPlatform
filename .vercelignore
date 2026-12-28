@@ -1,0 +1,15 @@
+**/*.csv
+**/*.zip
+**/*.parquet
+**/*.duckdb*
+**/*.key
+**/.env*
+data/
+docs/
+.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/node_modules/
+frontend/dist/
+backend/tests/
+.github/
