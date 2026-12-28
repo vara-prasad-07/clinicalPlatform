@@ -68,6 +68,11 @@ def classify(c, name):
     med = name == "medications"
     extra = joins = checks = ""
     keys = "b.start,b.stop"
+    stop_check = (
+        ""
+        if med
+        else "when has_end and (until_dt is null or until_dt<dt) then 'Invalid stop date'"
+    )
     if lab:
         keys = "b.date,b.value,b.units,b.type"
         joins = "left join canonical u on trim(b.code)=u.loinc"
@@ -89,7 +94,7 @@ def classify(c, name):
         select b.*,p.pid,p.delta,p.birth {extra},
         case when p.pid is null then 'Unknown patient'
         when dt is null or dt<p.birth then 'Invalid event date'
-        when has_end and (until_dt is null or until_dt<dt) then 'Invalid stop date'
+        {stop_check}
         when nullif(trim(b.code),'') is null then 'Missing code'
         {checks}
         when row_number() over(partition by ref,b.encounter,b.code,{keys}
@@ -128,12 +133,20 @@ def save(c, name, key, shift):
                 "Unit standardized": "units<>unit",
             }
         else:
+            end = "until_dt"
             extra = ""
             if name == "medications":
+                # A bad optional stop cannot invalidate a known prescription start.
+                invalid = "has_end and (until_dt is null or until_dt<dt)"
+                end = f"case when {invalid} then null else until_dt end"
+                rules["Invalid stop cleared"] = invalid
+                c.execute(f"""insert into clean.corrections
+                    select 'medications',source_row,'Invalid stop cleared'
+                    from valid where {invalid}""")
                 # Preserve age before shifting to avoid calendar birthday drift.
                 extra = ",drug,date_diff('year',birth,dt)-cast(strftime(dt,'%m%d')<strftime(birth,'%m%d') as int) as age_at_start"
                 rules["Generic drug mapped"] = "true"
-            query = f"select {common},until_dt+delta as end_day {extra} from valid"
+            query = f"select {common},({end})+delta as end_day {extra} from valid"
     c.execute(f"create table clean.{name} as {query}")
     if shift:
         rules["Dates shifted"] = "true"
@@ -160,6 +173,7 @@ def build(folder, db=DB, shift=True):
             c.execute("attach '" + str(target).replace("'", "''") + "' as clean")
             c.execute(
                 """create table clean.rejections(source_file varchar,source_row bigint,reason varchar);
+            create table clean.corrections(source_file varchar,source_row bigint,reason varchar);
             create table clean.changes(source_file varchar,rule varchar,affected bigint);
             create temp table drugs(rx varchar,generic varchar);
             create temp table canonical(loinc varchar,unit varchar)"""
