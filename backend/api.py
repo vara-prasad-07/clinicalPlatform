@@ -51,9 +51,9 @@ STUDY = Query(
 )
 
 
-def count(c, q):
+def cohort_sql(q):
     # Each relation contributes at most one match per patient.
-    sql = "select count(*) from patients p "
+    sql = "select p.pid from patients p "
     args = []
     if q.drug:
         sql += """join (select pid,min(event_day) as first_day,min(age_at_start) as yrs
@@ -72,7 +72,39 @@ def count(c, q):
             sql += "and o.event_day>m.first_day"
         sql += ")"
         args.extend([q.lab, q.threshold])
-    return c.execute(sql, args).fetchone()[0]
+    return sql, args
+
+
+def count(c, q):
+    sql, args = cohort_sql(q)
+    return c.execute(f"select count(*) from ({sql})", args).fetchone()[0]
+
+
+class Comparison(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    left: Query
+    right: Query
+
+
+def compare_counts(c, pair):
+    # Membership stays inside DuckDB. Release both totals together or neither.
+    left, a = cohort_sql(pair.left)
+    right, b = cohort_sql(pair.right)
+    only_a, shared, only_b = c.execute(
+        f"""
+        with a as ({left}), b as ({right})
+        select count(*) filter(where b.pid is null),
+               count(*) filter(where a.pid is not null and b.pid is not null),
+               count(*) filter(where a.pid is null)
+        from a full outer join b on a.pid=b.pid
+    """,
+        a + b,
+    ).fetchone()
+    totals = (only_a + shared, only_b + shared)
+    parts = (only_a, shared, only_b, abs(only_a - only_b))
+    if min(totals) < MINIMUM or any(0 < n < MINIMUM for n in parts):
+        raise HTTPException(403, "Comparison withheld by the small-group rule")
+    return dict(left=totals[0], right=totals[1])
 
 
 def protect(n):
@@ -100,6 +132,11 @@ def create_app(db=DB):
         if protect(n) is None:
             raise HTTPException(403, "Count suppressed by the 10-patient minimum")
         return {"count": n}
+
+    @app.post("/api/compare")
+    def compare(pair: Comparison):
+        with connect() as c:
+            return compare_counts(c, pair)
 
     @app.get("/api/overview")
     def overview():
